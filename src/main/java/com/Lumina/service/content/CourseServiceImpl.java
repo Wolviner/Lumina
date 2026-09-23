@@ -1,0 +1,293 @@
+// com.Lumina.service.content.impl.CourseServiceImpl.java
+package com.Lumina.service.content;
+
+import com.Lumina.dto.common.PagedResponse;
+import com.Lumina.dto.course.*;
+import com.Lumina.entity.content.*;
+import com.Lumina.entity.identity.User;
+import com.Lumina.exception.ResourceNotFoundException;
+import com.Lumina.exception.UnauthorizedException;
+import com.Lumina.mapper.CourseMapper;
+import com.Lumina.repository.content.CourseRepository;
+import com.Lumina.repository.content.CourseSpecification;
+import com.Lumina.repository.content.TagRepository;
+import com.Lumina.repository.identity.UserRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.text.Normalizer;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CourseServiceImpl implements CourseService {
+
+    private final CourseRepository courseRepository;
+    private final UserRepository userRepository;
+    private final TagRepository tagRepository;
+    private final CourseMapper courseMapper;
+
+    private static final Pattern NONLATIN = Pattern.compile("[^\\w-]");
+    private static final Pattern WHITESPACE = Pattern.compile("[\\s]");
+
+    @Override
+    @Transactional
+    public CourseResponse createCourse(CourseCreateRequest request, UUID mentorId) {
+        User mentor = userRepository.findById(mentorId)
+                .orElseThrow(() -> new ResourceNotFoundException("Mentor not found"));
+
+        // Generate unique slug
+        String baseSlug = toSlug(request.getTitle());
+        String slug = ensureUniqueSlug(baseSlug);
+
+        // Resolve tags
+        Set<Tag> tags = resolveTags(request.getTagIds());
+
+        Course course = Course.builder()
+                .title(request.getTitle())
+                .slug(slug)
+                .description(request.getDescription())
+                .shortDescription(request.getShortDescription())
+                .mentor(mentor)
+                .level(request.getLevel())
+                .price(request.getPrice())
+                .compareAtPrice(request.getCompareAtPrice())
+                .currency(request.getCurrency())
+                .thumbnailUrl(request.getThumbnailUrl())
+                .previewVideoUrl(request.getPreviewVideoUrl())
+                .requirements(request.getRequirements())
+                .objectives(request.getObjectives())
+                .targetAudience(request.getTargetAudience())
+                .tags(tags)
+                .status(CourseStatus.DRAFT)
+                .language(request.getLanguage())
+                .build();
+
+        // Set category if provided
+        if (request.getCategoryId() != null) {
+            Category category = new Category(); // Or fetch from repo
+            category.setId(request.getCategoryId());
+            course.setCategory(category);
+        }
+
+        Course saved = courseRepository.save(course);
+        log.info("Course created: {} by mentor {}", saved.getId(), mentorId);
+
+        return courseMapper.toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public CourseResponse updateCourse(UUID courseId, CourseUpdateRequest request, UUID mentorId) {
+        Course course = courseRepository.findWithMentorById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+
+        if (!course.getMentor().getId().equals(mentorId)) {
+            throw new UnauthorizedException("You can only update your own courses");
+        }
+
+        // Optimistic locking: version is checked automatically by JPA
+        // If version mismatch, OptimisticLockException is thrown
+
+        if (request.getTitle() != null) {
+            course.setTitle(request.getTitle());
+            // Regenerate slug only if title changed and course not yet published
+            if (course.getStatus() == CourseStatus.DRAFT) {
+                course.setSlug(ensureUniqueSlug(toSlug(request.getTitle())));
+            }
+        }
+        if (request.getDescription() != null) course.setDescription(request.getDescription());
+        if (request.getShortDescription() != null) course.setShortDescription(request.getShortDescription());
+        if (request.getLevel() != null) course.setLevel(request.getLevel());
+        if (request.getPrice() != null) course.setPrice(request.getPrice());
+        if (request.getCompareAtPrice() != null) course.setCompareAtPrice(request.getCompareAtPrice());
+        if (request.getCurrency() != null) course.setCurrency(request.getCurrency());
+        if (request.getThumbnailUrl() != null) course.setThumbnailUrl(request.getThumbnailUrl());
+        if (request.getPreviewVideoUrl() != null) course.setPreviewVideoUrl(request.getPreviewVideoUrl());
+        if (request.getRequirements() != null) course.setRequirements(request.getRequirements());
+        if (request.getObjectives() != null) course.setObjectives(request.getObjectives());
+        if (request.getTargetAudience() != null) course.setTargetAudience(request.getTargetAudience());
+        if (request.getLanguage() != null) course.setLanguage(request.getLanguage());
+
+        if (request.getCategoryId() != null) {
+            Category category = new Category();
+            category.setId(request.getCategoryId());
+            course.setCategory(category);
+        }
+
+        if (request.getTagIds() != null) {
+            course.setTags(resolveTags(request.getTagIds()));
+        }
+
+        Course updated = courseRepository.save(course);
+        return courseMapper.toResponse(updated);
+    }
+
+    @Override
+    @Transactional
+    public void deleteCourse(UUID courseId, UUID mentorId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+
+        if (!course.getMentor().getId().equals(mentorId)) {
+            throw new UnauthorizedException("You can only delete your own courses");
+        }
+
+        // Soft delete via @SQLDelete
+        courseRepository.delete(course);
+        log.info("Course soft deleted: {}", courseId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CourseResponse getCourseById(UUID courseId, UUID currentUserId) {
+        Course course = courseRepository.findWithDetailsById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+
+        // If not published, only mentor or admin can view
+        if (!course.isPublished()) {
+            if (currentUserId == null || !course.getMentor().getId().equals(currentUserId)) {
+                throw new UnauthorizedException("This course is not published yet");
+            }
+        }
+
+        return courseMapper.toResponse(course);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CourseResponse getCourseBySlug(String slug, UUID currentUserId) {
+        Specification<Course> spec = (root, query, cb) ->
+                cb.equal(root.get("slug"), slug);
+
+        Course course = courseRepository.findOne(spec)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+
+        if (!course.isPublished()) {
+            if (currentUserId == null || !course.getMentor().getId().equals(currentUserId)) {
+                throw new UnauthorizedException("This course is not published yet");
+            }
+        }
+
+        return courseMapper.toResponse(course);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PagedResponse<CourseSummaryResponse> searchCourses(CourseSearchRequest request, Pageable pageable) {
+        // Default to published only for public search
+        if (request.getIsPublished() == null) {
+            request.setIsPublished(true);
+        }
+
+        Specification<Course> spec = CourseSpecification.withSearch(request);
+        Page<Course> page = courseRepository.findAll(spec, pageable);
+
+        return PagedResponse.<CourseSummaryResponse>builder()
+                .content(page.getContent().stream()
+                        .map(courseMapper::toSummaryResponse)
+                        .collect(Collectors.toList()))
+                .pageNumber(page.getNumber())
+                .pageSize(page.getSize())
+                .totalElements(page.getTotalElements())
+                .totalPages(page.getTotalPages())
+                .last(page.isLast())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PagedResponse<CourseSummaryResponse> getMentorCourses(UUID mentorId, Pageable pageable) {
+        Page<Course> page = courseRepository.findByMentorId(mentorId, pageable);
+
+        return PagedResponse.<CourseSummaryResponse>builder()
+                .content(page.getContent().stream()
+                        .map(courseMapper::toSummaryResponse)
+                        .collect(Collectors.toList()))
+                .pageNumber(page.getNumber())
+                .pageSize(page.getSize())
+                .totalElements(page.getTotalElements())
+                .totalPages(page.getTotalPages())
+                .last(page.isLast())
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public CourseResponse publishCourse(UUID courseId, UUID mentorId) {
+        Course course = courseRepository.findWithMentorById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+
+        if (!course.getMentor().getId().equals(mentorId)) {
+            throw new UnauthorizedException("Not your course");
+        }
+
+        if (course.getStatus() == CourseStatus.PUBLISHED) {
+            throw new IllegalStateException("Course is already published");
+        }
+
+        course.setStatus(CourseStatus.PUBLISHED);
+        course.setPublishedAt(java.time.Instant.now());
+
+        Course saved = courseRepository.save(course);
+        return courseMapper.toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public CourseResponse archiveCourse(UUID courseId, UUID mentorId) {
+        Course course = courseRepository.findWithMentorById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+
+        if (!course.getMentor().getId().equals(mentorId)) {
+            throw new UnauthorizedException("Not your course");
+        }
+
+        course.setStatus(CourseStatus.ARCHIVED);
+        Course saved = courseRepository.save(course);
+        return courseMapper.toResponse(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isOwner(UUID courseId, UUID userId) {
+        return courseRepository.findById(courseId)
+                .map(c -> c.getMentor().getId().equals(userId))
+                .orElse(false);
+    }
+
+    // Helper methods
+    private String toSlug(String input) {
+        String nowhitespace = WHITESPACE.matcher(input).replaceAll("-");
+        String normalized = Normalizer.normalize(nowhitespace, Normalizer.Form.NFD);
+        String slug = NONLATIN.matcher(normalized).replaceAll("");
+        return slug.toLowerCase(Locale.ENGLISH).replaceAll("-{2,}", "-").replaceAll("^-|-$", "");
+    }
+
+    private String ensureUniqueSlug(String baseSlug) {
+        String slug = baseSlug;
+        int counter = 1;
+        while (courseRepository.existsBySlug(slug)) {
+            slug = baseSlug + "-" + counter++;
+        }
+        return slug;
+    }
+
+    private Set<Tag> resolveTags(Set<UUID> tagIds) {
+        if (tagIds == null || tagIds.isEmpty()) return Set.of();
+        return tagIds.stream()
+                .map(id -> tagRepository.findById(id)
+                        .orElseThrow(() -> new ResourceNotFoundException("Tag not found: " + id)))
+                .collect(Collectors.toSet());
+    }
+}
