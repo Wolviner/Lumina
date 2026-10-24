@@ -21,7 +21,7 @@ import java.util.*;
         @Index(name = "idx_course_published", columnList = "published_at")
 })
 @SQLRestriction("is_deleted = false")
-@SQLDelete(sql = "UPDATE courses SET is_deleted = true WHERE id = ?")
+@SQLDelete(sql = "UPDATE courses SET is_deleted = true, version = version + 1 WHERE id = ? AND version = ?")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
 public class Course {
 

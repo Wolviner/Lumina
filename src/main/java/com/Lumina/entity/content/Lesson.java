@@ -54,5 +54,3 @@ public class Lesson {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 }
-
-enum LessonStatus { DRAFT, PUBLISHED }

@@ -7,9 +7,7 @@ import com.Lumina.service.content.CourseService;
 import com.Lumina.util.SecurityUtils;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,7 +29,7 @@ public class CourseController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size,
             @RequestParam(defaultValue = "createdAt,desc") String sort,
-            CourseSearchRequest searchRequest) {
+            @Valid CourseSearchRequest searchRequest) {
 
         Pageable pageable = createPageable(page, size, sort);
         // Force public only
@@ -45,7 +43,7 @@ public class CourseController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size,
             @RequestParam(defaultValue = "createdAt,desc") String sort,
-            CourseSearchRequest searchRequest) {
+            @Valid CourseSearchRequest searchRequest) {
 
         Pageable pageable = createPageable(page, size, sort);
         return ResponseEntity.ok(courseService.searchCourses(searchRequest, pageable));
@@ -126,21 +124,16 @@ public class CourseController {
     public ResponseEntity<PagedResponse<CourseSummaryResponse>> getAllCourses(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            CourseSearchRequest searchRequest) {
+            @Valid CourseSearchRequest searchRequest) {
 
         Pageable pageable = createPageable(page, size, "createdAt,desc");
-        // Admin sees everything including drafts
-        searchRequest.setIsPublished(null);
         return ResponseEntity.ok(courseService.searchCourses(searchRequest, pageable));
     }
 
     // ==================== HELPER ====================
 
     private Pageable createPageable(int page, int size, String sort) {
-        String[] parts = sort.split(",");
-        Sort.Direction direction = parts.length > 1 && parts[1].equalsIgnoreCase("asc")
-                ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Sort sortObj = Sort.by(direction, parts[0]);
-        return PageRequest.of(page, Math.min(size, 100), sortObj); // Cap at 100
+        return ContentPageable.create(page, size, sort, java.util.Set.of(
+                "createdAt", "updatedAt", "publishedAt", "title", "price", "totalLessons", "totalDurationSeconds"));
     }
 }

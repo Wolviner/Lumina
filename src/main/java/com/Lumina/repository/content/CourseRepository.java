@@ -18,17 +18,21 @@ import java.util.UUID;
 
 @Repository
 public interface CourseRepository extends JpaRepository<Course, UUID>, JpaSpecificationExecutor<Course> {
+    long countByMentorId(UUID mentorId);
+    long countByMentorIdAndStatus(UUID mentorId, CourseStatus status);
+    @Query("select coalesce(sum(c.totalLessons),0) from Course c where c.mentor.id = :id")
+    long totalMentorLessons(@Param("id") UUID id);
 
     // Public listing: published + not deleted (SQLRestriction handles deleted)
     @Query("SELECT c FROM Course c WHERE c.status = :status")
     Page<Course> findByStatus(@Param("status") CourseStatus status, Pageable pageable);
 
     // Mentor dashboard: all courses by mentor (including drafts)
-    @EntityGraph(attributePaths = {"category", "mentor", "tags"})
+    @EntityGraph(attributePaths = {"category", "mentor"})
     Page<Course> findByMentorId(UUID mentorId, Pageable pageable);
 
     // Public detail with all associations
-    @EntityGraph(attributePaths = {"category", "mentor", "tags", "lessons", "reviews"})
+    @EntityGraph(attributePaths = {"category", "mentor", "tags"})
     Optional<Course> findWithDetailsById(UUID id);
 
     // For updates: fetch with version check
@@ -37,6 +41,18 @@ public interface CourseRepository extends JpaRepository<Course, UUID>, JpaSpecif
 
     // Check slug uniqueness (for generation)
     boolean existsBySlug(String slug);
+
+    @Query(value = "SELECT EXISTS(SELECT 1 FROM courses WHERE slug = :slug AND id <> :id)", nativeQuery = true)
+    boolean isSlugTaken(@Param("slug") String slug, @Param("id") UUID id);
+
+    @Query(value = "SELECT EXISTS(SELECT 1 FROM courses WHERE slug = :slug)", nativeQuery = true)
+    boolean existsSlugIncludingDeleted(@Param("slug") String slug);
+
+    @Query(value = "SELECT EXISTS(SELECT 1 FROM courses WHERE category_id = :id)", nativeQuery = true)
+    boolean hasCategoryReferences(@Param("id") UUID id);
+
+    @Query(value = "SELECT EXISTS(SELECT 1 FROM course_tags WHERE tag_id = :id)", nativeQuery = true)
+    boolean hasTagReferences(@Param("id") UUID id);
 
     // Admin: find deleted courses too (bypass @SQLRestriction)
     @Query(value = "SELECT * FROM courses WHERE id = :id", nativeQuery = true)

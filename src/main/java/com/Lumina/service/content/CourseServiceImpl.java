@@ -8,10 +8,12 @@ import com.Lumina.entity.identity.User;
 import com.Lumina.exception.ResourceNotFoundException;
 import com.Lumina.exception.UnauthorizedException;
 import com.Lumina.mapper.CourseMapper;
+import com.Lumina.repository.UserRepository;
 import com.Lumina.repository.content.CourseRepository;
 import com.Lumina.repository.content.CourseSpecification;
 import com.Lumina.repository.content.TagRepository;
-import com.Lumina.repository.identity.UserRepository;
+import com.Lumina.repository.content.CategoryRepository;
+import com.Lumina.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -35,6 +37,7 @@ public class CourseServiceImpl implements CourseService {
     private final CourseRepository courseRepository;
     private final UserRepository userRepository;
     private final TagRepository tagRepository;
+    private final CategoryRepository categoryRepository;
     private final CourseMapper courseMapper;
 
     private static final Pattern NONLATIN = Pattern.compile("[^\\w-]");
@@ -70,17 +73,17 @@ public class CourseServiceImpl implements CourseService {
                 .targetAudience(request.getTargetAudience())
                 .tags(tags)
                 .status(CourseStatus.DRAFT)
-                .language(request.getLanguage())
+                .language(request.getLanguage() == null ? "en" : request.getLanguage())
                 .build();
 
         // Set category if provided
         if (request.getCategoryId() != null) {
-            Category category = new Category(); // Or fetch from repo
-            category.setId(request.getCategoryId());
+            Category category = categoryRepository.findById(request.getCategoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
             course.setCategory(category);
         }
 
-        Course saved = courseRepository.save(course);
+        Course saved = courseRepository.saveAndFlush(course);
         log.info("Course created: {} by mentor {}", saved.getId(), mentorId);
 
         return courseMapper.toResponse(saved);
@@ -96,14 +99,15 @@ public class CourseServiceImpl implements CourseService {
             throw new UnauthorizedException("You can only update your own courses");
         }
 
-        // Optimistic locking: version is checked automatically by JPA
-        // If version mismatch, OptimisticLockException is thrown
+        if (request.getVersion() != null && !request.getVersion().equals(course.getVersion())) {
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(Course.class, courseId);
+        }
 
-        if (request.getTitle() != null) {
+        if (request.getTitle() != null && !request.getTitle().equals(course.getTitle())) {
             course.setTitle(request.getTitle());
             // Regenerate slug only if title changed and course not yet published
             if (course.getStatus() == CourseStatus.DRAFT) {
-                course.setSlug(ensureUniqueSlug(toSlug(request.getTitle())));
+                course.setSlug(ensureUniqueSlug(toSlug(request.getTitle()), courseId));
             }
         }
         if (request.getDescription() != null) course.setDescription(request.getDescription());
@@ -120,8 +124,8 @@ public class CourseServiceImpl implements CourseService {
         if (request.getLanguage() != null) course.setLanguage(request.getLanguage());
 
         if (request.getCategoryId() != null) {
-            Category category = new Category();
-            category.setId(request.getCategoryId());
+            Category category = categoryRepository.findById(request.getCategoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
             course.setCategory(category);
         }
 
@@ -129,7 +133,7 @@ public class CourseServiceImpl implements CourseService {
             course.setTags(resolveTags(request.getTagIds()));
         }
 
-        Course updated = courseRepository.save(course);
+        Course updated = courseRepository.saveAndFlush(course);
         return courseMapper.toResponse(updated);
     }
 
@@ -143,8 +147,9 @@ public class CourseServiceImpl implements CourseService {
             throw new UnauthorizedException("You can only delete your own courses");
         }
 
-        // Soft delete via @SQLDelete
-        courseRepository.delete(course);
+        // Preserve lessons and learning history; deleting the entity would cascade to children.
+        course.setIsDeleted(true);
+        courseRepository.save(course);
         log.info("Course soft deleted: {}", courseId);
     }
 
@@ -156,7 +161,7 @@ public class CourseServiceImpl implements CourseService {
 
         // If not published, only mentor or admin can view
         if (!course.isPublished()) {
-            if (currentUserId == null || !course.getMentor().getId().equals(currentUserId)) {
+            if (!SecurityUtils.hasRole("ADMIN") && (currentUserId == null || !course.getMentor().getId().equals(currentUserId))) {
                 throw new UnauthorizedException("This course is not published yet");
             }
         }
@@ -174,7 +179,7 @@ public class CourseServiceImpl implements CourseService {
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
         if (!course.isPublished()) {
-            if (currentUserId == null || !course.getMentor().getId().equals(currentUserId)) {
+            if (!SecurityUtils.hasRole("ADMIN") && (currentUserId == null || !course.getMentor().getId().equals(currentUserId))) {
                 throw new UnauthorizedException("This course is not published yet");
             }
         }
@@ -186,8 +191,12 @@ public class CourseServiceImpl implements CourseService {
     @Transactional(readOnly = true)
     public PagedResponse<CourseSummaryResponse> searchCourses(CourseSearchRequest request, Pageable pageable) {
         // Default to published only for public search
-        if (request.getIsPublished() == null) {
+        if (!SecurityUtils.hasRole("ADMIN")) {
             request.setIsPublished(true);
+        }
+        if (request.getMinPrice() != null && request.getMaxPrice() != null
+                && request.getMinPrice().compareTo(request.getMaxPrice()) > 0) {
+            throw new IllegalArgumentException("Minimum price must not exceed maximum price");
         }
 
         Specification<Course> spec = CourseSpecification.withSearch(request);
@@ -236,10 +245,15 @@ public class CourseServiceImpl implements CourseService {
             throw new IllegalStateException("Course is already published");
         }
 
+        if (course.getLessons().stream().noneMatch(lesson -> lesson.getStatus() == LessonStatus.PUBLISHED
+                && lesson.getVideo() != null && lesson.getVideo().getStatus() == VideoStatus.READY)) {
+            throw new IllegalStateException("Publish at least one lesson with a ready video before publishing the course");
+        }
+
         course.setStatus(CourseStatus.PUBLISHED);
         course.setPublishedAt(java.time.Instant.now());
 
-        Course saved = courseRepository.save(course);
+        Course saved = courseRepository.saveAndFlush(course);
         return courseMapper.toResponse(saved);
     }
 
@@ -254,7 +268,7 @@ public class CourseServiceImpl implements CourseService {
         }
 
         course.setStatus(CourseStatus.ARCHIVED);
-        Course saved = courseRepository.save(course);
+        Course saved = courseRepository.saveAndFlush(course);
         return courseMapper.toResponse(saved);
     }
 
@@ -271,13 +285,20 @@ public class CourseServiceImpl implements CourseService {
         String nowhitespace = WHITESPACE.matcher(input).replaceAll("-");
         String normalized = Normalizer.normalize(nowhitespace, Normalizer.Form.NFD);
         String slug = NONLATIN.matcher(normalized).replaceAll("");
-        return slug.toLowerCase(Locale.ENGLISH).replaceAll("-{2,}", "-").replaceAll("^-|-$", "");
+        slug = slug.toLowerCase(Locale.ENGLISH).replaceAll("-{2,}", "-").replaceAll("^-|-$", "");
+        return slug.isBlank() ? "course" : slug;
     }
 
     private String ensureUniqueSlug(String baseSlug) {
+        return ensureUniqueSlug(baseSlug, null);
+    }
+
+    private String ensureUniqueSlug(String baseSlug, UUID courseId) {
+        baseSlug = baseSlug.substring(0, Math.min(baseSlug.length(), 180));
         String slug = baseSlug;
         int counter = 1;
-        while (courseRepository.existsBySlug(slug)) {
+        while (courseId == null ? courseRepository.existsSlugIncludingDeleted(slug)
+                : courseRepository.isSlugTaken(slug, courseId)) {
             slug = baseSlug + "-" + counter++;
         }
         return slug;

@@ -10,4 +10,5 @@ public class InitUploadRequest {
     private String fileName;
     @NotBlank private String contentType;
     @Min(1) private long fileSize;
+    private java.util.UUID lessonId;
 }

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.GetMapping;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -25,7 +26,7 @@ public class AuthenticationController {
     private AuthenticationService authService;
 
     @PostMapping("/signup")
-    public ResponseEntity<User> signup(@RequestBody RegisterUserDto registerUserDto) {
+    public ResponseEntity<User> signup(@jakarta.validation.Valid @RequestBody RegisterUserDto registerUserDto) {
         User registerUser = authService.signUp(registerUserDto);
         return ResponseEntity.ok(registerUser);
     }
@@ -43,4 +44,15 @@ public class AuthenticationController {
         return ResponseEntity.ok(loginResponseDto);
 
     }
+
+    @GetMapping("/me")
+    @org.springframework.security.access.prepost.PreAuthorize("isAuthenticated()")
+    public SessionUser me() {
+        var principal = (UserPrincipal) org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        var user = userRepository.findById(principal.getUserId()).orElseThrow();
+        return new SessionUser(user.getId(), user.getFullName(), user.getEmail(), user.getRoles());
+    }
+
+    @Autowired private com.Lumina.repository.UserRepository userRepository;
+    public record SessionUser(java.util.UUID id, String fullName, String email, java.util.Set<com.Lumina.entity.identity.RoleType> roles) {}
 }

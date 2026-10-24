@@ -4,6 +4,7 @@ package com.Lumina.dto.course;
 import com.Lumina.entity.content.CourseLevel;
 import com.Lumina.entity.content.CourseStatus;
 import lombok.Data;
+import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 import java.util.Set;
@@ -15,7 +16,9 @@ public class CourseSearchRequest {
     private UUID categoryId;
     private Set<CourseLevel> levels;
     private CourseStatus status;
+    @DecimalMin("0.00")
     private BigDecimal minPrice;
+    @DecimalMin("0.00")
     private BigDecimal maxPrice;
     private UUID mentorId;
     private String language;

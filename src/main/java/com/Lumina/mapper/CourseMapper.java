@@ -63,6 +63,8 @@ public class CourseMapper {
                 .slug(course.getSlug())
                 .shortDescription(course.getShortDescription())
                 .mentorName(course.getMentor() != null ? course.getMentor().getFullName() : null)
+                .categoryId(course.getCategory() == null ? null : course.getCategory().getId())
+                .categoryName(course.getCategory() == null ? null : course.getCategory().getName())
                 .status(course.getStatus())
                 .level(course.getLevel())
                 .price(course.getPrice())

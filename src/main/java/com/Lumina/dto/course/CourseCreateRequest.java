@@ -33,7 +33,7 @@ public class CourseCreateRequest {
     @DecimalMin("0.00") @Digits(integer = 8, fraction = 2)
     private BigDecimal compareAtPrice;
 
-    @Size(max = 3)
+    @NotBlank @Pattern(regexp = "[A-Z]{3}")
     private String currency = "USD";
 
     @Size(max = 500)
@@ -42,8 +42,11 @@ public class CourseCreateRequest {
     @Size(max = 500)
     private String previewVideoUrl;
 
+    @Size(max = 4)
+    private String language;
+
     private List<String> requirements = new ArrayList<>();
     private List<String> objectives = new ArrayList<>();
     private List<String> targetAudience = new ArrayList<>();
-    private Set<UUID> tagIds;
+    private Set<@NotNull UUID> tagIds;
 }

@@ -27,6 +27,7 @@ public class User {
 
     // Nullable: OAuth-only users have no local password
     @Column(name = "password_hash", length = 255)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String passwordHash;
 
     @Column(name = "full_name", nullable = false, length = 100)
@@ -57,10 +58,12 @@ public class User {
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private List<OAuthAccount> oauthAccounts = new ArrayList<>();
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private List<PasswordResetToken> refreshTokens = new ArrayList<>();
 
     @CreationTimestamp

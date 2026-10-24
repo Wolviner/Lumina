@@ -1,254 +1,89 @@
 package com.Lumina.service;
 
-import com.Lumina.entity.content.Video;
-import com.Lumina.entity.content.Lesson;
-import com.Lumina.entity.identity.User;
-import com.Lumina.entity.learning.Enrollment;
-import com.Lumina.entity.learning.EnrollmentStatus;
-import com.Lumina.repository.EnrollmentRepository;
-import com.Lumina.repository.LessonRepository;
-import com.Lumina.repository.UserRepository;
+import com.Lumina.entity.content.*;
+import com.Lumina.exception.*;
 import com.Lumina.repository.VideoRepository;
-import io.minio.GetObjectArgs;
-import io.minio.MinioClient;
+import com.Lumina.repository.content.LessonRepository;
+import com.Lumina.service.content.ContentAccessService;
+import io.minio.*;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
-
-import java.io.InputStream;
+import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
+import java.util.*;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class VideoStreamService {
-
     private final MinioClient minioClient;
     private final VideoRepository videoRepository;
-    private final EnrollmentRepository enrollmentRepository;
     private final LessonRepository lessonRepository;
-    private final UserRepository userRepository;
+    private final ContentAccessService access;
 
-    @Value("${storage.bucket}")
-    private String bucket;
-
-    public byte[] getManifest(UUID videoId, String path, HttpServletRequest request) {
-        // 1. Verify enrollment
-        assertEnrollment(videoId);
-
-        // 2. Fetch from MinIO
-        return fetchFromStorage(path);
+    private Video authorize(UUID id, boolean preview) {
+        Video video = videoRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Video not found"));
+        Lesson lesson = lessonRepository.findByVideoId(id).orElseThrow(() -> new ResourceNotFoundException("Video is not attached to a lesson"));
+        Course course = access.requireCourse(lesson.getCourse().getId());
+        if (preview) {
+            if (!course.isPublished() || lesson.getStatus() != LessonStatus.PUBLISHED || !Boolean.TRUE.equals(lesson.getIsFreePreview()))
+                throw new UnauthorizedException("This video is not available for public preview");
+        } else {
+            access.requireLearningAccess(course);
+            if (!access.canManage(course) && lesson.getStatus() != LessonStatus.PUBLISHED)
+                throw new UnauthorizedException("This lesson is not published");
+        }
+        if (video.getStatus() != VideoStatus.READY) throw new IllegalStateException("This video is still processing or needs to be uploaded again");
+        return video;
     }
 
-    public byte[] getSegment(UUID videoId, String path, HttpServletRequest request) {
-        // 1. Verify enrollment
-        assertEnrollment(videoId);
+    public byte[] getHlsFile(UUID id, String path, HttpServletRequest request) { return file(id,path,false); }
+    public byte[] getPreviewFile(UUID id, String path) { return file(id,path,true); }
+    public byte[] getEncryptionKey(UUID id, HttpServletRequest request) { return file(id,"key",false); }
+    public byte[] getManifest(UUID id,String path,HttpServletRequest request) { return file(id,normalizeLegacy(id,path),false); }
+    public byte[] getSegment(UUID id,String path,HttpServletRequest request) { return file(id,normalizeLegacy(id,path),false); }
+    public byte[] getPreviewManifest(UUID id,String path) { return file(id,normalizeLegacy(id,path),true); }
 
-        // 2. Optional: Check Referer header to prevent hotlinking
-        String referer = request.getHeader("Referer");
-        if (referer == null || !referer.contains("localhost:3000")) {
-            throw new SecurityException("Invalid referer");
+    private byte[] file(UUID id, String path, boolean preview) {
+        validatePath(path);
+        Video video = authorize(id,preview);
+        if (path.equals("key")) {
+            if (video.getEncryptionKey() == null) throw new IllegalStateException("Video encryption key is unavailable");
+            return HexFormat.of().parseHex(video.getEncryptionKey());
         }
-
-        return fetchFromStorage(path);
+        try (var input = minioClient.getObject(GetObjectArgs.builder().bucket(video.getBucketName())
+                .object("hls/"+id+"/"+path).build())) {
+            byte[] data = input.readAllBytes();
+            if (path.endsWith(".m3u8")) return rewrite(id,path,new String(data,StandardCharsets.UTF_8),preview).getBytes(StandardCharsets.UTF_8);
+            return data;
+        } catch (IllegalArgumentException ex) { throw ex; }
+        catch (Exception ex) { throw new ResourceNotFoundException("Video content is unavailable"); }
     }
 
-    public byte[] getEncryptionKey(UUID videoId, HttpServletRequest request) {
-        // Strictest check: Must be enrolled + same session
-        assertEnrollment(videoId);
-
-        Video video = videoRepository.findById(videoId)
-                .orElseThrow(() -> new RuntimeException("Video not found"));
-
-        if (video.getEncryptionKey() == null) {
-            throw new RuntimeException("No encryption key found");
-        }
-
-        // Convert hex string back to bytes
-        return hexToBytes(video.getEncryptionKey());
+    private String normalizeLegacy(UUID id,String path) {
+        String prefix="hls/"+id+"/";
+        return path.startsWith(prefix)?path.substring(prefix.length()):path;
     }
 
-    public byte[] getPreviewManifest(UUID videoId, String path) {
-        Video video = videoRepository.findById(videoId)
-                .orElseThrow(() -> new RuntimeException("Video not found"));
-
-        Lesson lesson = lessonRepository.findByVideoId(videoId)
-                .orElseThrow(() -> new RuntimeException("Lesson not found"));
-
-        if (!lesson.getIsFreePreview()) {
-            throw new SecurityException("This video is not available for preview");
-        }
-
-        return fetchFromStorage(path);
+    private void validatePath(String path) {
+        if (path == null || path.contains("..") || path.startsWith("/") || !path.matches("[A-Za-z0-9_./-]+")
+                || !(path.equals("key") || path.endsWith(".m3u8") || path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".mp4")))
+            throw new IllegalArgumentException("Invalid video path");
     }
 
-    private void assertEnrollment(UUID videoId) {
-        // Get current user from JWT
-        String userId = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(userId).get();
-        UUID studentId = user.getId();
-
-
-        // Find which course this video belongs to
-        Lesson lesson = lessonRepository.findByVideoId(videoId)
-                .orElseThrow(() -> new RuntimeException("Lesson not found"));
-
-        UUID courseId = lesson.getCourse().getId();
-
-        // Check enrollment
-        Enrollment enrollment = enrollmentRepository
-                .findByStudentIdAndCourseIdAndStatus(studentId, courseId, EnrollmentStatus.ACTIVE)
-                .orElseThrow(() -> new SecurityException("You are not enrolled in this course"));
-
-        if (!enrollment.hasActiveAccess()) {
-            throw new SecurityException("Your enrollment has expired");
-        }
-    }
-
-    private byte[] fetchFromStorage(String objectKey) {
-        try (InputStream stream = minioClient.getObject(
-                GetObjectArgs.builder()
-                        .bucket(bucket)
-                        .object(objectKey)
-                        .build())) {
-            return stream.readAllBytes();
-        } catch (Exception e) {
-            log.error("Failed to fetch object: {}", objectKey, e);
-            throw new RuntimeException("Stream not available", e);
-        }
-    }
-
-    private static byte[] hexToBytes(String hex) {
-        byte[] bytes = new byte[hex.length() / 2];
-        for (int i = 0; i < bytes.length; i++) {
-            bytes[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
-        }
-        return bytes;
-    }
-
-    public byte[] getHlsFile(
-            UUID videoId,
-            String filePath,
-            HttpServletRequest request
-    ){
-
-        assertEnrollment(videoId);
-
-
-        if(filePath.contains("..")){
-            throw new SecurityException("Invalid path");
-        }
-
-
-        String objectKey =
-                "hls/"
-                        + videoId
-                        + "/"
-                        + filePath;
-
-
-        byte[] data = fetchFromStorage(objectKey);
-
-
-        if(filePath.endsWith(".m3u8")){
-
-            String playlist =
-                    new String(data, StandardCharsets.UTF_8);
-
-
-            playlist =
-                    rewritePlaylistUrls(
-                            videoId,
-                            filePath,
-                            playlist
-                    );
-
-
-            return playlist.getBytes(StandardCharsets.UTF_8);
-        }
-
-
-        return data;
-    }
-
-    private String rewritePlaylistUrls(
-            UUID videoId,
-            String filePath,
-            String playlist
-    ) {
-
-        String prefix =
-                "/api/v1/videos/"
-                        + videoId
-                        + "/hls/";
-
-
-        // Example:
-        // filePath = 720p/playlist.m3u8
-        // directory = 720p/
-        String directory = "";
-
-        int slashIndex = filePath.lastIndexOf("/");
-
-        if (slashIndex != -1) {
-            directory = filePath.substring(0, slashIndex + 1);
-        }
-
-
-        StringBuilder result = new StringBuilder();
-
-
-        for (String line : playlist.split("\n")) {
-
-
-            // Comments and tags
-            if (line.startsWith("#")) {
-
-
-                // Fix only AES key URI
-                if (line.startsWith("#EXT-X-KEY")) {
-
-                    line = line.replaceAll(
-                            "URI=\"[^\"]+\"",
-                            "URI=\""
-                                    + prefix
-                                    + "key\""
-                    );
-                }
-
-
-                result.append(line);
-
+    String rewrite(UUID id,String path,String playlist,boolean preview) {
+        String prefix="/api/v1/videos/"+id+(preview?"/preview/":"/hls/");
+        String directory=path.contains("/")?path.substring(0,path.lastIndexOf('/')+1):"";
+        StringBuilder output=new StringBuilder();
+        for (String original:playlist.split("\\R")) {
+            String line=original.trim();
+            if (line.startsWith("#EXT-X-KEY")) line=line.replaceAll("URI=\"[^\"]+\"", "URI=\""+prefix+"key\"");
+            else if (!line.isBlank() && !line.startsWith("#")) {
+                String relative=directory+line; validatePath(relative); line=prefix+relative;
             }
-
-            // Segment / child playlist URL
-            else if (!line.isBlank()) {
-
-
-                // Already rewritten
-                if (line.startsWith("/api/v1/videos")) {
-
-                    result.append(line);
-
-                }
-                else {
-
-                    result.append(prefix)
-                            .append(directory)
-                            .append(line);
-                }
-
-            }
-
-
-            result.append("\n");
+            output.append(line).append('\n');
         }
-
-
-        return result.toString();
+        return output.toString();
     }
 }

@@ -27,6 +27,12 @@ public class Video {
     @JoinColumn(name = "lesson_id")
     private Lesson lesson;
 
+    @Column(name = "uploaded_by")
+    private UUID uploadedBy;
+
+    @Column(name = "processing_error", length = 500)
+    private String processingError;
+
     @Column(name = "storage_provider", nullable = false, length = 20)
     @Builder.Default
     private String storageProvider = "MINIO"; // MINIO, S3, R2

@@ -17,6 +17,8 @@ public class CourseSummaryResponse {
     private String slug;
     private String shortDescription;
     private String mentorName;
+    private UUID categoryId;
+    private String categoryName;
     private CourseStatus status;
     private CourseLevel level;
     private BigDecimal price;

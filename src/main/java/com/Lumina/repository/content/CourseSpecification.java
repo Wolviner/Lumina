@@ -18,7 +18,7 @@ public class CourseSpecification {
 
             // Text search on title and description
             if (request.getQuery() != null && !request.getQuery().isBlank()) {
-                String likePattern = "%" + request.getQuery().toLowerCase() + "%";
+                String likePattern = "%" + request.getQuery().toLowerCase(java.util.Locale.ROOT) + "%";
                 Predicate titlePred = cb.like(cb.lower(root.get("title")), likePattern);
                 Predicate descPred = cb.like(cb.lower(root.get("description")), likePattern);
                 predicates.add(cb.or(titlePred, descPred));
@@ -61,6 +61,10 @@ public class CourseSpecification {
             if (Boolean.TRUE.equals(request.getIsPublished())) {
                 predicates.add(cb.equal(root.get("status"), CourseStatus.PUBLISHED));
                 predicates.add(cb.isNotNull(root.get("publishedAt")));
+            }
+            if (Boolean.FALSE.equals(request.getIsPublished())) {
+                predicates.add(cb.or(cb.notEqual(root.get("status"), CourseStatus.PUBLISHED),
+                        cb.isNull(root.get("publishedAt"))));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));

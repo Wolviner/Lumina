@@ -30,7 +30,7 @@ public class VideoController {
         UploadUrlResponse response = videoUploadService.generatePresignedUploadUrl(
                 request.getFileName(),
                 request.getContentType(),
-                request.getFileSize()
+                request.getFileSize(), request.getLessonId()
         );
 
         return ResponseEntity.ok(ApiResponse.success(response));
@@ -44,9 +44,31 @@ public class VideoController {
     @PreAuthorize("hasRole('MENTOR')")
     public ResponseEntity<ApiResponse<Void>> confirmUpload(
             @PathVariable UUID videoId,
-            @RequestParam String objectKey) {
+            @RequestParam(required = false) String objectKey) {
 
         videoUploadService.processUploadedVideo(videoId, objectKey);
         return ResponseEntity.ok(ApiResponse.success(null, "Video queued for processing"));
+    }
+
+    @PutMapping("/{videoId}/content")
+    @PreAuthorize("hasRole('MENTOR')")
+    public ResponseEntity<Void> uploadContent(@PathVariable UUID videoId,
+            jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
+        videoUploadService.uploadContent(videoId, request.getInputStream(),
+                request.getContentLengthLong(), request.getContentType());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{videoId}")
+    @PreAuthorize("hasRole('MENTOR')")
+    public com.Lumina.dto.video.VideoStatusResponse status(@PathVariable UUID videoId) {
+        return videoUploadService.status(videoId);
+    }
+
+    @DeleteMapping("/{videoId}")
+    @PreAuthorize("hasRole('MENTOR')")
+    public ResponseEntity<Void> remove(@PathVariable UUID videoId) {
+        videoUploadService.remove(videoId);
+        return ResponseEntity.noContent().build();
     }
 }

@@ -69,6 +69,3 @@ public class CourseMaterial {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 }
-
-enum MaterialFileType { PDF, ZIP, CODE, AUDIO, DOCUMENT, OTHER }
-enum AccessType { FREE, ENROLLED }

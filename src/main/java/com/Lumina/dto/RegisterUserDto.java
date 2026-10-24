@@ -17,7 +17,7 @@ import java.util.List;
 public class RegisterUserDto {
 
     @NotNull(message = "Name cannot be empty")
-    @Size(min = 1, max = 255, message = "Name must be between 1 and 255 characters long")
+    @Size(min = 1, max = 100, message = "Name must be between 1 and 100 characters long")
     private String fullName;
 
     @NotNull(message = "Email cannot be empty")
