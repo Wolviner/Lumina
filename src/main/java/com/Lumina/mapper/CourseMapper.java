@@ -39,6 +39,7 @@ public class CourseMapper {
                 .targetAudience(course.getTargetAudience())
                 .tags(course.getTags().stream().map(Tag::getName).collect(Collectors.toSet()))
                 .publishedAt(course.getPublishedAt())
+                .publishWhenReady(course.isPublishWhenReady())
                 .createdAt(course.getCreatedAt())
                 .updatedAt(course.getUpdatedAt())
                 .version(course.getVersion())

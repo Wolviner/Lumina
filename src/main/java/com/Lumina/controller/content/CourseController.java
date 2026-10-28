@@ -101,8 +101,14 @@ public class CourseController {
     @PatchMapping("/{id}/archive")
     @PreAuthorize("hasRole('MENTOR')")
     public ResponseEntity<CourseResponse> archiveCourse(@PathVariable UUID id) {
+        return ResponseEntity.ok(courseService.archiveCourse(id, SecurityUtils.getCurrentUserId()));
+    }
+
+    @DeleteMapping("/{id}/publish-request")
+    @PreAuthorize("hasRole('MENTOR')")
+    public ResponseEntity<CourseResponse> cancelPublication(@PathVariable UUID id) {
         UUID mentorId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(courseService.archiveCourse(id, mentorId));
+        return ResponseEntity.ok(courseService.cancelPublication(id, mentorId));
     }
 
     @GetMapping("/mentor/my-courses")

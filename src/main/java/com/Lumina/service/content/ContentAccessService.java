@@ -32,6 +32,15 @@ public class ContentAccessService {
         return course;
     }
 
+    // All curriculum mutations take the course lock first, including worker finalization.
+    public Course lockOwner(UUID courseId) {
+        Course course = courses.lockById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+        if (!course.getMentor().getId().equals(SecurityUtils.getCurrentUserId()))
+            throw new UnauthorizedException("You can only manage your own course content");
+        return course;
+    }
+
     public boolean canManage(Course course) {
         return SecurityUtils.hasRole("ADMIN")
                 || course.getMentor().getId().equals(SecurityUtils.getCurrentUserId());

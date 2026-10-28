@@ -19,6 +19,7 @@ public interface CourseService {
     PagedResponse<CourseSummaryResponse> getMentorCourses(UUID mentorId, Pageable pageable);
 
     CourseResponse publishCourse(UUID courseId, UUID mentorId);
+    CourseResponse cancelPublication(UUID courseId, UUID mentorId);
     CourseResponse archiveCourse(UUID courseId, UUID mentorId);
 
     boolean isOwner(UUID courseId, UUID userId);

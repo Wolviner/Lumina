@@ -19,7 +19,7 @@ import java.math.BigDecimal;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "media.pipeline.enabled=false")
 @Transactional
 class ContentPersistenceTest {
     @Autowired UserRepository users;
@@ -35,6 +35,7 @@ class ContentPersistenceTest {
     @Autowired EntityManager entityManager;
     @Autowired com.Lumina.controller.content.CategoryController categoryController;
     @Autowired com.Lumina.controller.content.LessonController lessonController;
+    @Autowired com.Lumina.controller.content.CourseImportController importer;
     UUID owner;
     UUID courseId;
 
@@ -104,6 +105,18 @@ class ContentPersistenceTest {
         CourseResponse course = courseService.getCourseById(courseId, owner);
         assertEquals(1, course.getTotalLessons());
         assertEquals(75, course.getTotalDurationSeconds());
+    }
+
+    @Test void folderReimportReusesLessonsAndPreservesMentorTitles() {
+        var manifest=new com.Lumina.controller.content.CourseImportController.Manifest(List.of(
+                new com.Lumina.controller.content.CourseImportController.Input("Course/01 Intro.mp4","Introduction"),
+                new com.Lumina.controller.content.CourseImportController.Input("Course/02 State.mp4","State")));
+        var first=importer.importVideos(courseId,manifest);
+        var second=importer.importVideos(courseId,manifest);
+        assertEquals(first.stream().map(item -> item.lessonId()).toList(),second.stream().map(item -> item.lessonId()).toList());
+        assertEquals(2,lessons.findByCourseIdOrderByPositionAscIdAsc(courseId).size());
+        assertEquals("Introduction",second.getFirst().title());
+        assertEquals(2,courseService.getCourseById(courseId,owner).getTotalLessons());
     }
 
     @Test void categoryCycleAndReferencedDeletionAreRejected() {

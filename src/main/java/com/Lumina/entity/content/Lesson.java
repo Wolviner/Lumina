@@ -11,7 +11,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "lessons", indexes = {
         @Index(name = "idx_lesson_course", columnList = "course_id"),
-        @Index(name = "idx_lesson_position", columnList = "course_id, position")
+        @Index(name = "idx_lesson_position", columnList = "course_id, position"),
+        @Index(name = "idx_lesson_import", columnList = "course_id, import_path", unique = true)
 })
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
 public class Lesson {
@@ -30,6 +31,9 @@ public class Lesson {
 
     @Column(columnDefinition = "text")
     private String description;
+
+    @Column(name = "import_path", length = 500)
+    private String importPath;
 
     @Column(nullable = false)
     @Builder.Default

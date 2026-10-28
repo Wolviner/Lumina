@@ -33,28 +33,28 @@ class LessonServiceImplTest {
         verify(access).requireVisible(course);
     }
     @Test void publishRequiresReadyVideo() {
-        when(access.requireOwner(course.getId())).thenReturn(course);
+        when(access.lockOwner(course.getId())).thenReturn(course);
         LessonRequest request = new LessonRequest();
         request.setTitle("Lesson"); request.setStatus(LessonStatus.PUBLISHED);
         assertThrows(IllegalStateException.class, () -> service.create(course.getId(), request));
         verify(lessons, never()).saveAndFlush(any());
     }
     @Test void cannotAttachVideoFromAnotherLesson() {
-        when(access.requireOwner(course.getId())).thenReturn(course);
+        when(access.lockOwner(course.getId())).thenReturn(course);
         Video video = Video.builder().id(UUID.randomUUID()).lesson(Lesson.builder().id(UUID.randomUUID()).build()).build();
-        when(videos.findById(video.getId())).thenReturn(Optional.of(video));
+        when(videos.lockById(video.getId())).thenReturn(Optional.of(video));
         LessonRequest request = new LessonRequest();
         request.setTitle("Lesson"); request.setVideoId(video.getId());
         assertThrows(IllegalStateException.class, () -> service.create(course.getId(), request));
     }
     @Test void cannotUpdateLessonUnderAnotherCourse() {
         UUID lessonId = UUID.randomUUID();
-        when(access.requireOwner(course.getId())).thenReturn(course);
+        when(access.lockOwner(course.getId())).thenReturn(course);
         assertThrows(ResourceNotFoundException.class, () -> service.update(course.getId(), lessonId, new LessonRequest()));
         verify(lessons, never()).saveAndFlush(any());
     }
     @Test void deleteDetachesResourcesAndRefreshesTotals() {
-        when(access.requireOwner(course.getId())).thenReturn(course);
+        when(access.lockOwner(course.getId())).thenReturn(course);
         Lesson lesson = Lesson.builder().id(UUID.randomUUID()).course(course).build();
         when(lessons.findByIdAndCourseId(lesson.getId(), course.getId())).thenReturn(Optional.of(lesson));
         CourseMaterial material = CourseMaterial.builder().lesson(lesson).course(course).build();

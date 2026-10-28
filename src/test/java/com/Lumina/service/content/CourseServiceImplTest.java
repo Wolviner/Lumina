@@ -27,6 +27,7 @@ class CourseServiceImplTest {
     @Mock UserRepository users;
     @Mock TagRepository tags;
     @Mock CategoryRepository categories;
+    @Mock CoursePublication publication;
     @Spy CourseMapper mapper = new CourseMapper();
     @InjectMocks CourseServiceImpl service;
     UUID owner = UUID.randomUUID();
@@ -36,7 +37,7 @@ class CourseServiceImplTest {
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
 
     @Test void emptyCourseCannotBePublished() {
-        when(courses.findWithMentorById(course.getId())).thenReturn(Optional.of(course));
+        when(courses.lockById(course.getId())).thenReturn(Optional.of(course));
         assertThrows(IllegalStateException.class, () -> service.publishCourse(course.getId(), owner));
         verify(courses, never()).saveAndFlush(any());
     }
@@ -63,7 +64,7 @@ class CourseServiceImplTest {
         verifyNoInteractions(courses);
     }
     @Test void staleClientVersionRejectedBeforeMutation() {
-        when(courses.findWithMentorById(course.getId())).thenReturn(Optional.of(course));
+        when(courses.lockById(course.getId())).thenReturn(Optional.of(course));
         CourseUpdateRequest request = new CourseUpdateRequest();
         request.setVersion(9L);
         request.setTitle("Changed");
@@ -73,7 +74,7 @@ class CourseServiceImplTest {
         verify(courses, never()).saveAndFlush(any());
     }
     @Test void unchangedTitleKeepsSlug() {
-        when(courses.findWithMentorById(course.getId())).thenReturn(Optional.of(course));
+        when(courses.lockById(course.getId())).thenReturn(Optional.of(course));
         when(courses.saveAndFlush(course)).thenReturn(course);
         CourseUpdateRequest request = new CourseUpdateRequest();
         request.setTitle("Java");
@@ -81,7 +82,7 @@ class CourseServiceImplTest {
         verify(courses, never()).isSlugTaken(anyString(), any());
     }
     @Test void deletionPreservesChildEntities() {
-        when(courses.findById(course.getId())).thenReturn(Optional.of(course));
+        when(courses.lockById(course.getId())).thenReturn(Optional.of(course));
         service.deleteCourse(course.getId(), owner);
         assertTrue(course.getIsDeleted());
         verify(courses).save(course);

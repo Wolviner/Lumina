@@ -38,6 +38,7 @@ public class CourseResponse {
     private List<String> targetAudience;
     private Set<String> tags;
     private Instant publishedAt;
+    private boolean publishWhenReady;
     private Instant createdAt;
     private Instant updatedAt;
     private Long version; // For optimistic locking in frontend

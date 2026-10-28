@@ -18,6 +18,9 @@ import java.util.UUID;
 
 @Repository
 public interface CourseRepository extends JpaRepository<Course, UUID>, JpaSpecificationExecutor<Course> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from Course c where c.id = :id")
+    Optional<Course> lockById(@Param("id") UUID id);
     long countByMentorId(UUID mentorId);
     long countByMentorIdAndStatus(UUID mentorId, CourseStatus status);
     @Query("select coalesce(sum(c.totalLessons),0) from Course c where c.mentor.id = :id")

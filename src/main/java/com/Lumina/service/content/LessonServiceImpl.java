@@ -21,6 +21,7 @@ public class LessonServiceImpl implements LessonService {
     private final VideoRepository videos;
     private final CourseMaterialRepository materials;
     private final ContentAccessService access;
+    private final com.Lumina.service.VideoUploadService uploads;
 
     public List<LessonResponse> list(UUID courseId) {
         Course course = access.requireCourse(courseId);
@@ -42,7 +43,7 @@ public class LessonServiceImpl implements LessonService {
 
     @Transactional
     public LessonResponse create(UUID courseId, LessonRequest request) {
-        Course course = access.requireOwner(courseId);
+        Course course = access.lockOwner(courseId);
         Lesson lesson = Lesson.builder().course(course).build();
         apply(lesson, request);
         lesson = lessons.saveAndFlush(lesson);
@@ -52,7 +53,7 @@ public class LessonServiceImpl implements LessonService {
 
     @Transactional
     public LessonResponse update(UUID courseId, UUID lessonId, LessonRequest request) {
-        Course course = access.requireOwner(courseId);
+        Course course = access.lockOwner(courseId);
         Lesson lesson = find(courseId, lessonId);
         apply(lesson, request);
         lessons.saveAndFlush(lesson);
@@ -62,8 +63,12 @@ public class LessonServiceImpl implements LessonService {
 
     @Transactional
     public void delete(UUID courseId, UUID lessonId) {
-        Course course = access.requireOwner(courseId);
+        Course course = access.lockOwner(courseId);
         Lesson lesson = find(courseId, lessonId);
+        if (lesson.getVideo() != null && lesson.getVideo().getStatus() == VideoStatus.PROCESSING)
+            throw new IllegalStateException("Wait for processing to finish before deleting this lesson");
+        if (lesson.getVideo() != null) uploads.remove(lesson.getVideo().getId());
+        course.setPublishWhenReady(false);
         // Retain course-wide resources when their lesson is removed.
         materials.findByLessonId(lessonId).forEach(material -> material.setLesson(null));
         materials.flush();
@@ -84,7 +89,7 @@ public class LessonServiceImpl implements LessonService {
         lesson.setIsFreePreview(request.getIsFreePreview());
         lesson.setStatus(request.getStatus());
         if (request.getVideoId() != null) {
-            Video video = videos.findById(request.getVideoId())
+            Video video = videos.lockById(request.getVideoId())
                     .orElseThrow(() -> new ResourceNotFoundException("Video not found"));
             if (video.getLesson() != null && !video.getLesson().getId().equals(lesson.getId())) {
                 throw new IllegalStateException("Video is already attached to another lesson");

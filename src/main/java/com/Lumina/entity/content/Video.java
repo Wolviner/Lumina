@@ -33,6 +33,13 @@ public class Video {
     @Column(name = "processing_error", length = 500)
     private String processingError;
 
+    private String multipartUploadId;
+    private Long uploadPartSize;
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean uploadCompleted = false;
+    private UUID processingJobId;
+
     @Column(name = "storage_provider", nullable = false, length = 20)
     @Builder.Default
     private String storageProvider = "MINIO"; // MINIO, S3, R2

@@ -18,6 +18,31 @@ public class VideoController {
 
     private final VideoUploadService videoUploadService;
 
+    @PostMapping("/multipart/init")
+    @PreAuthorize("hasRole('MENTOR')")
+    public com.Lumina.dto.video.MultipartUploadResponse initMultipart(@Valid @RequestBody InitUploadRequest request) {
+        return videoUploadService.initMultipart(request.getFileName(), request.getContentType(), request.getFileSize(), request.getLessonId());
+    }
+
+    @GetMapping("/{videoId}/multipart")
+    @PreAuthorize("hasRole('MENTOR')")
+    public com.Lumina.dto.video.MultipartUploadResponse multipartStatus(@PathVariable UUID videoId) {
+        return videoUploadService.multipartStatus(videoId);
+    }
+
+    @PostMapping("/{videoId}/multipart/parts/{number}")
+    @PreAuthorize("hasRole('MENTOR')")
+    public java.util.Map<String,String> partUrl(@PathVariable UUID videoId, @PathVariable int number) {
+        return java.util.Map.of("url", videoUploadService.partUrl(videoId, number));
+    }
+
+    @PostMapping("/{videoId}/multipart/complete")
+    @PreAuthorize("hasRole('MENTOR')")
+    public ResponseEntity<Void> completeMultipart(@PathVariable UUID videoId) {
+        videoUploadService.completeMultipart(videoId);
+        return ResponseEntity.accepted().build();
+    }
+
     /**
      * Step 1: Mentor requests upload URL
      * Frontend gets a presigned URL and uploads directly to MinIO

@@ -4,14 +4,12 @@ import com.Lumina.service.*;
 import com.Lumina.entity.content.*;
 import com.Lumina.exception.UnauthorizedException;
 import com.Lumina.repository.VideoRepository;
-import com.Lumina.repository.content.LessonRepository;
 import io.minio.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.util.ReflectionTestUtils;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -19,60 +17,97 @@ import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class)
 class VideoUploadServiceTest {
-    @Mock MinioClient minio;
-    @Mock VideoRepository videos;
-    @Mock LessonRepository lessons;
-    @Mock ContentAccessService access;
-    @Mock VideoProcessingService processor;
+    @Mock MinioClient minioClient;
+    @Mock VideoRepository videoRepository;
+    @Mock VideoJobs jobs;
+    @Mock MultipartStorage multipart;
     @InjectMocks VideoUploadService service;
     UUID owner = UUID.randomUUID();
     Video video = Video.builder().id(UUID.randomUUID()).uploadedBy(owner).bucketName("test")
             .objectKey("raw/owned/input.mp4").contentType("video/mp4").fileSizeBytes(120L).build();
-
-    @BeforeEach void setup() { ContentTestSupport.authenticate(owner,"MENTOR"); ReflectionTestUtils.setField(service,"bucket","test"); }
+    @BeforeEach void setup() { ContentTestSupport.authenticate(owner,"MENTOR"); }
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
-    void storedVideo() { when(videos.findById(video.getId())).thenReturn(Optional.of(video)); }
+    void locked() { when(videoRepository.lockById(video.getId())).thenReturn(Optional.of(video)); }
     void uploaded(long size) throws Exception {
-        storedVideo(); StatObjectResponse stat=mock(StatObjectResponse.class);
-        when(stat.size()).thenReturn(size); when(minio.statObject(any(StatObjectArgs.class))).thenReturn(stat);
+        locked(); StatObjectResponse stat=mock(StatObjectResponse.class);
+        when(stat.size()).thenReturn(size); when(minioClient.statObject(any(StatObjectArgs.class))).thenReturn(stat);
     }
     @Test void confirmRejectsAnotherObjectKeyBeforeStorageAccess() {
-        storedVideo();
+        locked();
         assertThrows(IllegalArgumentException.class,()->service.processUploadedVideo(video.getId(),"raw/another/file.mp4"));
-        verifyNoInteractions(minio,processor);
+        verifyNoInteractions(minioClient,jobs);
     }
-    @Test void incompleteUploadCannotStartConversion() throws Exception {
+    @Test void incompleteUploadCannotCreateJob() throws Exception {
         uploaded(119);
         assertThrows(IllegalArgumentException.class,()->service.processUploadedVideo(video.getId(),null));
-        verifyNoInteractions(processor); verify(videos,never()).claimProcessing(any());
+        verifyNoInteractions(jobs);
     }
-    @Test void confirmedUploadIsClaimedBeforeDispatch() throws Exception {
-        uploaded(120);when(videos.claimProcessing(video.getId())).thenReturn(1);
+    @Test void confirmationCreatesDurableJobAfterStorageVerification() throws Exception {
+        uploaded(120);
         service.processUploadedVideo(video.getId(),null);
-        InOrder order=inOrder(videos,processor);order.verify(videos).findById(video.getId());
-        order.verify(videos).claimProcessing(video.getId());order.verify(processor).process(video.getId());
-    }
-    @Test void concurrentConfirmationDoesNotDispatchTwice() throws Exception {
-        uploaded(120);when(videos.claimProcessing(video.getId())).thenReturn(0);
-        service.processUploadedVideo(video.getId(),null);verifyNoInteractions(processor);
+        assertTrue(video.isUploadCompleted());
+        InOrder order=inOrder(minioClient,jobs);
+        order.verify(minioClient).statObject(any(StatObjectArgs.class)); order.verify(jobs).enqueue(video);
     }
     @Test void processingConfirmationIsIdempotent() {
-        storedVideo();video.setStatus(VideoStatus.PROCESSING);
-        service.processUploadedVideo(video.getId(),null);verifyNoInteractions(minio,processor);
+        locked();video.setStatus(VideoStatus.PROCESSING);
+        service.processUploadedVideo(video.getId(),null);verifyNoInteractions(minioClient,jobs);
     }
     @Test void unattachedVideoStillBelongsToItsUploader() {
-        storedVideo();ContentTestSupport.authenticate(UUID.randomUUID(),"MENTOR");
+        when(videoRepository.findById(video.getId())).thenReturn(Optional.of(video));
+        ContentTestSupport.authenticate(UUID.randomUUID(),"MENTOR");
         assertThrows(UnauthorizedException.class,()->service.status(video.getId()));
-        verifyNoInteractions(minio);
+        verifyNoInteractions(minioClient);
     }
     @Test void initializedFileSizeAndTypeCannotBeChangedDuringTransfer() {
-        storedVideo();
+        locked();
         assertThrows(IllegalArgumentException.class,()->service.uploadContent(video.getId(),java.io.InputStream.nullInputStream(),121,"video/mp4"));
-        verifyNoInteractions(minio);
+        verifyNoInteractions(minioClient);
     }
     @Test void replacementWaitsForProcessingToFinish() {
-        storedVideo();video.setStatus(VideoStatus.PROCESSING);
+        locked();video.setStatus(VideoStatus.PROCESSING);
         assertThrows(IllegalStateException.class,()->service.remove(video.getId()));
-        verify(videos,never()).delete(any(Video.class));
+        verify(videoRepository,never()).delete(any(Video.class));
+    }
+    @Test void multipartCompletionIsIdempotentAfterProcessingStarts() {
+        locked(); video.setMultipartUploadId("upload"); video.setStatus(VideoStatus.PROCESSING);
+        service.completeMultipart(video.getId());
+        verifyNoInteractions(multipart, jobs, minioClient);
+    }
+    @Test void completedStorageObjectRecoversDatabaseFailure() throws Exception {
+        uploaded(120); video.setMultipartUploadId("upload");
+        service.completeMultipart(video.getId());
+        verify(multipart,never()).complete(any(),any()); verify(jobs).enqueue(video);
+        assertTrue(video.isUploadCompleted());
+    }
+
+    void missingObject() throws Exception {
+        var missing=mock(io.minio.errors.ErrorResponseException.class);
+        var response=mock(io.minio.messages.ErrorResponse.class);
+        when(response.code()).thenReturn("NoSuchKey");when(missing.errorResponse()).thenReturn(response);
+        when(minioClient.statObject(any(StatObjectArgs.class))).thenThrow(missing);
+    }
+    io.minio.messages.Part part(int number,long size) {
+        var part=mock(io.minio.messages.Part.class);
+        when(part.partNumber()).thenReturn(number);when(part.partSize()).thenReturn(size);return part;
+    }
+    @Test void missingMultipartPartsCannotBeFinalized() throws Exception {
+        locked();video.setMultipartUploadId("upload");video.setUploadPartSize(100L);missingObject();
+        when(multipart.parts(video)).thenReturn(List.of());
+        assertThrows(IllegalArgumentException.class,()->service.completeMultipart(video.getId()));
+        verify(multipart,never()).complete(any(),any());verifyNoInteractions(jobs);
+    }
+    @Test void wrongSizeMultipartPartCannotBeFinalized() throws Exception {
+        locked();video.setMultipartUploadId("upload");video.setUploadPartSize(100L);missingObject();
+        var parts=List.of(part(1,100),part(2,19));
+        when(multipart.parts(video)).thenReturn(parts);
+        assertThrows(IllegalArgumentException.class,()->service.completeMultipart(video.getId()));
+        verify(multipart,never()).complete(any(),any());verifyNoInteractions(jobs);
+    }
+    @Test void multipartStatusCannotBeReadByAnotherMentor() {
+        when(videoRepository.findById(video.getId())).thenReturn(Optional.of(video));
+        ContentTestSupport.authenticate(UUID.randomUUID(),"MENTOR");
+        assertThrows(UnauthorizedException.class,()->service.multipartStatus(video.getId()));
+        verifyNoInteractions(multipart,minioClient);
     }
 }

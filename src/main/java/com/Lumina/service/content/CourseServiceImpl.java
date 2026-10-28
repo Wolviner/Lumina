@@ -39,6 +39,7 @@ public class CourseServiceImpl implements CourseService {
     private final TagRepository tagRepository;
     private final CategoryRepository categoryRepository;
     private final CourseMapper courseMapper;
+    private final CoursePublication publication;
 
     private static final Pattern NONLATIN = Pattern.compile("[^\\w-]");
     private static final Pattern WHITESPACE = Pattern.compile("[\\s]");
@@ -92,7 +93,7 @@ public class CourseServiceImpl implements CourseService {
     @Override
     @Transactional
     public CourseResponse updateCourse(UUID courseId, CourseUpdateRequest request, UUID mentorId) {
-        Course course = courseRepository.findWithMentorById(courseId)
+        Course course = courseRepository.lockById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
         if (!course.getMentor().getId().equals(mentorId)) {
@@ -140,7 +141,7 @@ public class CourseServiceImpl implements CourseService {
     @Override
     @Transactional
     public void deleteCourse(UUID courseId, UUID mentorId) {
-        Course course = courseRepository.findById(courseId)
+        Course course = courseRepository.lockById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
         if (!course.getMentor().getId().equals(mentorId)) {
@@ -149,6 +150,7 @@ public class CourseServiceImpl implements CourseService {
 
         // Preserve lessons and learning history; deleting the entity would cascade to children.
         course.setIsDeleted(true);
+        course.setPublishWhenReady(false);
         courseRepository.save(course);
         log.info("Course soft deleted: {}", courseId);
     }
@@ -234,24 +236,16 @@ public class CourseServiceImpl implements CourseService {
     @Override
     @Transactional
     public CourseResponse publishCourse(UUID courseId, UUID mentorId) {
-        Course course = courseRepository.findWithMentorById(courseId)
+        Course course = courseRepository.lockById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
         if (!course.getMentor().getId().equals(mentorId)) {
             throw new UnauthorizedException("Not your course");
         }
 
-        if (course.getStatus() == CourseStatus.PUBLISHED) {
-            throw new IllegalStateException("Course is already published");
-        }
-
-        if (course.getLessons().stream().noneMatch(lesson -> lesson.getStatus() == LessonStatus.PUBLISHED
-                && lesson.getVideo() != null && lesson.getVideo().getStatus() == VideoStatus.READY)) {
-            throw new IllegalStateException("Publish at least one lesson with a ready video before publishing the course");
-        }
-
-        course.setStatus(CourseStatus.PUBLISHED);
-        course.setPublishedAt(java.time.Instant.now());
+        if (course.getLessons().isEmpty()) throw new IllegalStateException("Add at least one lesson before requesting publication");
+        course.setPublishWhenReady(true);
+        publication.tryPublish(course);
 
         Course saved = courseRepository.saveAndFlush(course);
         return courseMapper.toResponse(saved);
@@ -259,8 +253,18 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
+    public CourseResponse cancelPublication(UUID courseId, UUID mentorId) {
+        Course course = courseRepository.lockById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+        if (!course.getMentor().getId().equals(mentorId)) throw new UnauthorizedException("Not your course");
+        course.setPublishWhenReady(false);
+        return courseMapper.toResponse(courseRepository.saveAndFlush(course));
+    }
+
+    @Override
+    @Transactional
     public CourseResponse archiveCourse(UUID courseId, UUID mentorId) {
-        Course course = courseRepository.findWithMentorById(courseId)
+        Course course = courseRepository.lockById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
         if (!course.getMentor().getId().equals(mentorId)) {
@@ -268,6 +272,7 @@ public class CourseServiceImpl implements CourseService {
         }
 
         course.setStatus(CourseStatus.ARCHIVED);
+        course.setPublishWhenReady(false);
         Course saved = courseRepository.saveAndFlush(course);
         return courseMapper.toResponse(saved);
     }

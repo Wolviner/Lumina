@@ -135,6 +135,10 @@ public class Course {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean publishWhenReady = false;
+
     @Column(name = "is_deleted", nullable = false)
     @Builder.Default
     private Boolean isDeleted = false;

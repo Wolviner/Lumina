@@ -53,12 +53,17 @@ public class VideoStreamService {
             return HexFormat.of().parseHex(video.getEncryptionKey());
         }
         try (var input = minioClient.getObject(GetObjectArgs.builder().bucket(video.getBucketName())
-                .object("hls/"+id+"/"+path).build())) {
+                .object(storagePrefix(video) + path).build())) {
             byte[] data = input.readAllBytes();
             if (path.endsWith(".m3u8")) return rewrite(id,path,new String(data,StandardCharsets.UTF_8),preview).getBytes(StandardCharsets.UTF_8);
             return data;
         } catch (IllegalArgumentException ex) { throw ex; }
         catch (Exception ex) { throw new ResourceNotFoundException("Video content is unavailable"); }
+    }
+
+    private String storagePrefix(Video video) {
+        String manifest = video.getManifestUrl();
+        return manifest == null ? "hls/" + video.getId() + "/" : manifest.substring(0, manifest.lastIndexOf('/') + 1);
     }
 
     private String normalizeLegacy(UUID id,String path) {
