@@ -19,25 +19,25 @@ public class VideoController {
     private final VideoUploadService videoUploadService;
 
     @PostMapping("/multipart/init")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public com.Lumina.dto.video.MultipartUploadResponse initMultipart(@Valid @RequestBody InitUploadRequest request) {
         return videoUploadService.initMultipart(request.getFileName(), request.getContentType(), request.getFileSize(), request.getLessonId());
     }
 
     @GetMapping("/{videoId}/multipart")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public com.Lumina.dto.video.MultipartUploadResponse multipartStatus(@PathVariable UUID videoId) {
         return videoUploadService.multipartStatus(videoId);
     }
 
     @PostMapping("/{videoId}/multipart/parts/{number}")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public java.util.Map<String,String> partUrl(@PathVariable UUID videoId, @PathVariable int number) {
         return java.util.Map.of("url", videoUploadService.partUrl(videoId, number));
     }
 
     @PostMapping("/{videoId}/multipart/complete")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public ResponseEntity<Void> completeMultipart(@PathVariable UUID videoId) {
         videoUploadService.completeMultipart(videoId);
         return ResponseEntity.accepted().build();
@@ -48,7 +48,7 @@ public class VideoController {
      * Frontend gets a presigned URL and uploads directly to MinIO
      */
     @PostMapping("/init-upload")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public ResponseEntity<ApiResponse<UploadUrlResponse>> initUpload(
             @Valid @RequestBody InitUploadRequest request) {
 
@@ -66,7 +66,7 @@ public class VideoController {
      * Backend triggers FFmpeg HLS conversion asynchronously
      */
     @PostMapping("/{videoId}/confirm-upload")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public ResponseEntity<ApiResponse<Void>> confirmUpload(
             @PathVariable UUID videoId,
             @RequestParam(required = false) String objectKey) {
@@ -76,7 +76,7 @@ public class VideoController {
     }
 
     @PutMapping("/{videoId}/content")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public ResponseEntity<Void> uploadContent(@PathVariable UUID videoId,
             jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
         videoUploadService.uploadContent(videoId, request.getInputStream(),
@@ -85,13 +85,13 @@ public class VideoController {
     }
 
     @GetMapping("/{videoId}")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public com.Lumina.dto.video.VideoStatusResponse status(@PathVariable UUID videoId) {
         return videoUploadService.status(videoId);
     }
 
     @DeleteMapping("/{videoId}")
-    @PreAuthorize("hasRole('MENTOR')")
+    @PreAuthorize("hasAnyRole('MENTOR','ADMIN')")
     public ResponseEntity<Void> remove(@PathVariable UUID videoId) {
         videoUploadService.remove(videoId);
         return ResponseEntity.noContent().build();

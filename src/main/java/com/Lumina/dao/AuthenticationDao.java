@@ -41,7 +41,7 @@ public class AuthenticationDao {
     }
 
     public User login(LoginRequestDto loginRequestDto) {
-        return userRepository.findByEmail(loginRequestDto.getEmail()).get();
+        return userRepository.findByEmailIgnoreCase(loginRequestDto.getEmail()).orElseThrow();
     }
 
     public User oAuthUserAuthentication(String email, String name, String picture) {

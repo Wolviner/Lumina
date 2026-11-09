@@ -34,6 +34,7 @@ public class AuthenticationController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDto> login(@RequestBody LoginRequestDto loginUserDto){
         User authenticateduser = authService.login(loginUserDto);
+        academy.logForUser(authenticateduser,"LOGIN",null,null);
         String token = jwtService.generateToken(new UserPrincipal(authenticateduser));
 
         LoginResponseDto loginResponseDto = new LoginResponseDto();
@@ -54,5 +55,6 @@ public class AuthenticationController {
     }
 
     @Autowired private com.Lumina.repository.UserRepository userRepository;
+    @Autowired private com.Lumina.service.academy.AcademyService academy;
     public record SessionUser(java.util.UUID id, String fullName, String email, java.util.Set<com.Lumina.entity.identity.RoleType> roles) {}
 }

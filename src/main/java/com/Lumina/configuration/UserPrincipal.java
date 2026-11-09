@@ -37,6 +37,11 @@ public class UserPrincipal implements UserDetails {
         return user.getEmail();
     }
 
+    @Override public boolean isEnabled() { return user.isActive(); }
+    @Override public boolean isAccountNonLocked() { return user.isActive(); }
+    public java.time.Instant credentialsChangedAt() { return user.getCredentialsChangedAt(); }
+    public long credentialsVersion() { return user.getCredentialsVersion(); }
+
     public UUID getUserId() {
         return user.getId();
     }

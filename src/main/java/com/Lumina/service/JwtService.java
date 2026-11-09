@@ -43,6 +43,11 @@ public class JwtService implements JwtServiceInterface {
     @Override
     public boolean isTokenValid(String token, UserDetails userDetails) {
         String email= extractUserName(token);
+        if(userDetails instanceof UserPrincipal principal) {
+            Object claim=extractClaims(token).get("cv");
+            long version=claim instanceof Number number?number.longValue():0;
+            if(version!=principal.credentialsVersion()) return false;
+        }
         return (email.equals(userDetails.getUsername()) && !isTokenExpired(token));
     }
 
@@ -62,6 +67,7 @@ public class JwtService implements JwtServiceInterface {
     }
 
     private String generateToken(HashMap<String, Object> claims, UserPrincipal userPrincipal) {
+        claims.put("cv",userPrincipal.credentialsVersion());
         return buildToken(claims, userPrincipal,expirationTime);
     }
 

@@ -33,6 +33,22 @@ public class User {
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;
 
+    @Column(name="academy_login_id", unique=true, length=30)
+    private String loginId;
+
+    private UUID batchId;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Instant credentialsChangedAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(nullable=false,columnDefinition="bigint default 0")
+    private long credentialsVersion;
+
+    public boolean isActive() { return status == UserStatus.ACTIVE; }
+    public void activate() { status = UserStatus.ACTIVE; }
+    public void suspend() { status = UserStatus.SUSPENDED; }
+    public void retire() { status = UserStatus.DELETED; }
+    public String accountStatus() { return status.name(); }
+
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 

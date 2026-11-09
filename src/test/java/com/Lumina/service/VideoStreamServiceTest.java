@@ -22,6 +22,7 @@ class VideoStreamServiceTest {
     @Mock VideoRepository videos;
     @Mock LessonRepository lessons;
     @Mock ContentAccessService access;
+    @Mock com.Lumina.service.academy.AcademyService academy;
     @InjectMocks VideoStreamService service;
     UUID id=UUID.randomUUID();
     Course course=Course.builder().id(UUID.randomUUID()).mentor(User.builder().id(UUID.randomUUID()).build())
@@ -59,5 +60,18 @@ class VideoStreamServiceTest {
     @Test void traversalIsRejectedBeforeFetchingStorage() {
         assertThrows(IllegalArgumentException.class,()->service.getPreviewFile(id,"../other/master.m3u8"));
         verifyNoInteractions(minio,videos,lessons);
+    }
+    @Test void standaloneRecordingRequiresAcademyAccessBeforeServingKey() {
+        when(videos.findById(id)).thenReturn(Optional.of(video));
+        when(lessons.findByVideoId(id)).thenReturn(Optional.empty());
+        doThrow(new UnauthorizedException("Wrong batch")).when(academy).requireVideo(id);
+        assertThrows(UnauthorizedException.class,()->service.getHlsFile(id,"key",null));
+        verifyNoInteractions(minio);
+    }
+    @Test void standaloneAcademyRecordingNeverAllowsPublicPreview() {
+        when(videos.findById(id)).thenReturn(Optional.of(video));
+        when(lessons.findByVideoId(id)).thenReturn(Optional.empty());
+        assertThrows(UnauthorizedException.class,()->service.getPreviewFile(id,"key"));
+        verifyNoInteractions(minio,academy);
     }
 }

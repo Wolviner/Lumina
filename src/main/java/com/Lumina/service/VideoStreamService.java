@@ -21,10 +21,17 @@ public class VideoStreamService {
     private final VideoRepository videoRepository;
     private final LessonRepository lessonRepository;
     private final ContentAccessService access;
+    private final com.Lumina.service.academy.AcademyService academy;
 
     private Video authorize(UUID id, boolean preview) {
         Video video = videoRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Video not found"));
-        Lesson lesson = lessonRepository.findByVideoId(id).orElseThrow(() -> new ResourceNotFoundException("Video is not attached to a lesson"));
+        Lesson lesson = lessonRepository.findByVideoId(id).orElse(null);
+        if (lesson == null) {
+            if(preview) throw new UnauthorizedException("Academy recordings do not have public previews");
+            academy.requireVideo(id);
+            if(video.getStatus()!=VideoStatus.READY) throw new IllegalStateException("Recording is still processing");
+            return video;
+        }
         Course course = access.requireCourse(lesson.getCourse().getId());
         if (preview) {
             if (!course.isPublished() || lesson.getStatus() != LessonStatus.PUBLISHED || !Boolean.TRUE.equals(lesson.getIsFreePreview()))

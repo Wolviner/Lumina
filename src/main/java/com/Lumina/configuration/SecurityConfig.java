@@ -57,6 +57,7 @@ public class SecurityConfig{
                         .successHandler(oAuth2SuccessHandler)
                 )
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/courses/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/courses/mentor/**").hasRole("MENTOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/courses/**", "/api/v1/categories/**", "/api/v1/tags/**").permitAll()
