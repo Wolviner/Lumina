@@ -32,3 +32,10 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Logs, crash dumps and local secrets ###
+*.log
+hs_err_pid*
+replay_pid*
+.env
+.env.*

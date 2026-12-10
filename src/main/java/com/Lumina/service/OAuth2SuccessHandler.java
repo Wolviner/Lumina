@@ -6,6 +6,7 @@ import com.Lumina.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
@@ -22,6 +23,9 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
     @Autowired
     private UserRepository userRepository;
 
+    @Value("${academy.frontend-url:http://localhost:3000}")
+    private String frontendUrl;
+
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request,
                                         HttpServletResponse response,
@@ -34,6 +38,8 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 
         String token = jwtService.generateToken(new UserPrincipal(user));
 
-        response.sendRedirect("http://localhost:3000/oauth-success?token=" + token);
+        // Send the token in the URL fragment: browsers never send fragments to servers,
+        // so it stays out of access logs, proxies and Referer headers.
+        response.sendRedirect(frontendUrl + "/oauth-success#token=" + token);
     }
 }

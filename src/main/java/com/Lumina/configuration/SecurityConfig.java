@@ -63,21 +63,6 @@ public class SecurityConfig{
                         .requestMatchers(HttpMethod.GET, "/api/v1/courses/**", "/api/v1/categories/**", "/api/v1/tags/**").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/api/v1/videos/**").permitAll()
-                        .requestMatchers("/api/v1/book/new-arrivals/**").permitAll()
-                        .requestMatchers("/api/v1/book/top-rated/**").permitAll()
-                        .requestMatchers("/api/v1/book/best-selling/**").permitAll()
-                        .requestMatchers("/api/v1/user/updatePasswordLogin/**").permitAll()
-                        .requestMatchers("/api/v1/book/**").permitAll()
-
-                        .requestMatchers("/api/v1/order/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/review/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/address/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/cart/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/user/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/customer/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/category/**").hasAnyRole("USER", "ADMIN")
-                        .requestMatchers("/api/v1/bookorder/**").hasAnyRole("USER", "ADMIN")
-
                         .anyRequest().authenticated()
                 )
 
